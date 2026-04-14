@@ -1,0 +1,24 @@
+{
+    "host": "127.0.0.1",
+    "port": 50002,
+    "sim_program_path": "C:\\SimProgram\\Widget.exe",
+    "running_timeout_sec": 300,
+    "ended_timeout_sec": 300,
+    "cases": [
+        {
+            "case_id": "case-001",
+            "time_scale": "4",
+            "target_north": "350",
+            "target_up": "250",
+            "target_east": "0"
+        },
+        {
+            "case_id": "case-002",
+            "time_scale": "4",
+            "target_north": "500",
+            "target_up": "300",
+            "target_east": "100",
+            "running_timeout_sec": 600
+        }
+    ]
+}
