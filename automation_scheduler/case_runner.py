@@ -22,6 +22,8 @@ from .visual_client import (
     CommandFailedError,
     ConnectionFailedError,
     StateTimeoutError,
+    TestResultFormatError,
+    TestResultTimeoutError,
     VisualClient,
     VisualClientError,
 )
@@ -43,6 +45,29 @@ def _build_sim_config(batch: BatchConfig, case: CaseConfig) -> AutomationConfig:
         target_north=case.target_north,
         target_up=case.target_up,
         target_east=case.target_east,
+    )
+
+
+def _build_case_result(
+    case: CaseConfig,
+    status: CaseStatus,
+    phase: Optional[Phase] = None,
+    error: Optional[str] = None,
+    explosion_distance: Optional[float] = None,
+    csv_path: Optional[str] = None,
+) -> CaseResult:
+    """基于 case 配置构造结果对象，保留测试参数快照。"""
+    return CaseResult(
+        case_id=case.case_id,
+        target_north=case.target_north,
+        target_up=case.target_up,
+        target_east=case.target_east,
+        time_scale=case.time_scale,
+        status=status,
+        phase=phase,
+        error=error,
+        explosion_distance=explosion_distance,
+        csv_path=csv_path,
     )
 
 
@@ -117,7 +142,7 @@ def run_case(batch: BatchConfig, case: CaseConfig) -> CaseResult:
         ret = sim_prepare(sim_config, session_path)
         if ret != 0:
             return _fail(case_id, Phase.PREPARE, "sim_prepare 返回非零",
-                         client, session_path, False)
+                         client, session_path, False, case)
         has_session = True
 
         # --- Start 视景程序 ---
@@ -127,14 +152,14 @@ def run_case(batch: BatchConfig, case: CaseConfig) -> CaseResult:
             logger.info("[%s] Start 响应状态: %s", case_id, state)
         except CommandFailedError as exc:
             return _fail(case_id, Phase.START_VISUAL, str(exc),
-                         client, session_path, has_session)
+                         client, session_path, has_session, case)
 
         # --- start 仿真程序 ---
         logger.info("[%s] start 仿真程序", case_id)
         ret = sim_start(session_path)
         if ret != 0:
             return _fail(case_id, Phase.START_SIM, "sim_start 返回非零",
-                         client, session_path, has_session)
+                         client, session_path, has_session, case)
 
         # --- 等待 Running ---
         logger.info("[%s] 等待 Running (超时 %.0fs)", case_id, running_timeout)
@@ -142,7 +167,7 @@ def run_case(batch: BatchConfig, case: CaseConfig) -> CaseResult:
             client.wait_for_state("Running", timeout=running_timeout)
         except StateTimeoutError as exc:
             return _fail(case_id, Phase.WAIT_RUNNING, str(exc),
-                         client, session_path, has_session)
+                         client, session_path, has_session, case)
 
         # --- 等待 Ended ---
         logger.info("[%s] 等待 Ended (超时 %.0fs)", case_id, ended_timeout)
@@ -150,7 +175,15 @@ def run_case(batch: BatchConfig, case: CaseConfig) -> CaseResult:
             client.wait_for_state("Ended", timeout=ended_timeout)
         except StateTimeoutError as exc:
             return _fail(case_id, Phase.WAIT_ENDED, str(exc),
-                         client, session_path, has_session)
+                         client, session_path, has_session, case)
+
+        # --- 接收测试结果 ---
+        logger.info("[%s] 等待 testResult", case_id)
+        try:
+            test_result = client.wait_for_test_result()
+        except (TestResultTimeoutError, TestResultFormatError) as exc:
+            return _fail(case_id, Phase.WAIT_TEST_RESULT, str(exc),
+                         client, session_path, has_session, case)
 
         # --- Stop 视景程序 ---
         logger.info("[%s] Stop 视景程序", case_id)
@@ -159,33 +192,34 @@ def run_case(batch: BatchConfig, case: CaseConfig) -> CaseResult:
             logger.info("[%s] Stop 响应状态: %s", case_id, state)
         except CommandFailedError as exc:
             return _fail(case_id, Phase.STOP_VISUAL, str(exc),
-                         client, session_path, has_session)
+                         client, session_path, has_session, case)
 
         # --- close 仿真程序 ---
         logger.info("[%s] close 仿真程序", case_id)
         ret = sim_close(session_path)
         if ret != 0:
             return _fail(case_id, Phase.CLOSE_SIM, "sim_close 返回非零",
-                         client, session_path, False)
+                         client, session_path, False, case)
         has_session = False
 
         logger.info("[%s] ✓ case 执行成功", case_id)
-        return CaseResult(case_id=case_id, status=CaseStatus.PASSED)
+        return _build_case_result(
+            case,
+            CaseStatus.PASSED,
+            explosion_distance=test_result.distance_at_explosion,
+            csv_path=test_result.csv_path,
+        )
 
     except ConnectionFailedError as exc:
         logger.error("[%s] 连接失败: %s", case_id, exc)
         _cleanup(None, session_path, has_session)
-        return CaseResult(
-            case_id=case_id,
-            status=CaseStatus.ABORTED,
-            error=str(exc),
-        )
+        return _build_case_result(case, CaseStatus.ABORTED, error=str(exc))
     except Exception as exc:
         logger.error("[%s] 未预期异常: %s", case_id, exc, exc_info=True)
         cleaned = _cleanup(client, session_path, has_session)
-        return CaseResult(
-            case_id=case_id,
-            status=CaseStatus.FAILED if cleaned else CaseStatus.ABORTED,
+        return _build_case_result(
+            case,
+            CaseStatus.FAILED if cleaned else CaseStatus.ABORTED,
             error=str(exc),
         )
     finally:
@@ -200,13 +234,14 @@ def _fail(
     client: Optional[VisualClient],
     session_path: str,
     has_session: bool,
+    case: CaseConfig,
 ) -> CaseResult:
     """记录阶段失败，尝试清理，返回 CaseResult。"""
     logger.error("[%s] %s 阶段失败: %s", case_id, phase.value, error)
     cleaned = _cleanup(client, session_path, has_session)
-    return CaseResult(
-        case_id=case_id,
-        status=CaseStatus.FAILED if cleaned else CaseStatus.ABORTED,
+    return _build_case_result(
+        case,
+        CaseStatus.FAILED if cleaned else CaseStatus.ABORTED,
         phase=phase,
         error=error,
     )

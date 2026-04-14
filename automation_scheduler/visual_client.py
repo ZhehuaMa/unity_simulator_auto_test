@@ -10,6 +10,7 @@ import json
 import logging
 import socket
 import time
+from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,22 @@ class CommandFailedError(VisualClientError):
 
 class StateTimeoutError(VisualClientError):
     """等待目标状态超时。"""
+
+
+class TestResultTimeoutError(VisualClientError):
+    """等待测试结果超时。"""
+
+
+class TestResultFormatError(VisualClientError):
+    """测试结果消息格式非法。"""
+
+
+@dataclass(frozen=True)
+class TestResult:
+    """视景程序上报的单轮测试结果。"""
+
+    distance_at_explosion: float
+    csv_path: str
 
 
 class VisualClient:
@@ -103,6 +120,30 @@ class VisualClient:
             msg = self._recv_message()
             if msg.get("type") == "Response" and msg.get("cmd") == cmd:
                 return msg
+
+    def _parse_test_result(self, msg: Dict[str, Any]) -> TestResult:
+        """校验并解析 testResult 消息。"""
+        raw_distance = msg.get("distanceAtExplosion")
+        if raw_distance is None or isinstance(raw_distance, bool):
+            raise TestResultFormatError(
+                "testResult 缺少合法的 distanceAtExplosion"
+            )
+
+        try:
+            distance = float(raw_distance)
+        except (TypeError, ValueError) as exc:
+            raise TestResultFormatError(
+                f"testResult distanceAtExplosion 非法: {raw_distance!r}"
+            ) from exc
+
+        raw_csv_path = msg.get("csvPath")
+        if not isinstance(raw_csv_path, str) or not raw_csv_path.strip():
+            raise TestResultFormatError("testResult 缺少合法的 csvPath")
+
+        return TestResult(
+            distance_at_explosion=distance,
+            csv_path=raw_csv_path.strip(),
+        )
 
     # -----------------------------------------------------------------------
     # 命令
@@ -187,6 +228,39 @@ class VisualClient:
 
         raise StateTimeoutError(
             f"等待状态 {target_state} 超时 ({timeout:.0f}s)"
+        )
+
+    def wait_for_test_result(self, timeout: Optional[float] = None) -> TestResult:
+        """等待一条合法的 testResult 消息。"""
+        timeout_sec = self._timeout if timeout is None else timeout
+        logger.info("等待测试结果 testResult (超时 %.0fs)...", timeout_sec)
+
+        deadline = time.monotonic() + timeout_sec
+        old_timeout = self._sock.gettimeout()
+        try:
+            while time.monotonic() < deadline:
+                remaining = deadline - time.monotonic()
+                self._sock.settimeout(max(remaining, 0.1))
+                try:
+                    msg = self._recv_message()
+                except socket.timeout:
+                    break
+
+                if msg.get("type") != "testResult":
+                    continue
+
+                result = self._parse_test_result(msg)
+                logger.info(
+                    "已收到测试结果: distanceAtExplosion=%s, csvPath=%s",
+                    result.distance_at_explosion,
+                    result.csv_path,
+                )
+                return result
+        finally:
+            self._sock.settimeout(old_timeout)
+
+        raise TestResultTimeoutError(
+            f"等待 testResult 超时 ({timeout_sec:.0f}s)"
         )
 
     # -----------------------------------------------------------------------

@@ -61,6 +61,7 @@ python -m automation_scheduler run <config.json>
   │◄── StateChanged:Running│◄── 串口首帧 ──────│
   │                        │                   │
   │◄── StateChanged:Ended  │                   │
+  │◄── testResult          │                   │
   │                        │                   │
   │── Stop ───────────────►│                   │
   │◄── Home ───────────────│                   │
@@ -68,9 +69,25 @@ python -m automation_scheduler run <config.json>
   │── sim_close ───────────┼──────────────────►│ 关闭仿真程序
 ```
 
+其中 `testResult` 消息格式如下：
+
+```json
+{
+  "type": "testResult",
+  "distanceAtExplosion": 0.1,
+  "csvPath": "C:\\path\\to\\state_angle.csv"
+}
+```
+
 ## 标准输出结果
 
-批次执行完成后，调度器输出汇总表：
+批次执行完成后，调度器先输出执行状态汇总，再输出一张结果明细表，并在当前工作目录生成一份 CSV 汇总文件（文件名格式：`automation_scheduler_results_YYYYMMDD_HHMMSS.csv`）。
+
+结果明细表与 CSV 的列如下：
+
+| case id | target north | target up | target east | time scale | explosion distance | csv path |
+
+标准输出示例：
 
 ```
 ════════════════════════════════════════
@@ -85,6 +102,16 @@ python -m automation_scheduler run <config.json>
 
   结果: 存在失败或中止 ✗
 ════════════════════════════════════════
+
+结果明细表
++---------+--------------+-----------+-------------+------------+--------------------+----------------------------+
+| case id | target north | target up | target east | time scale | explosion distance | csv path                   |
++---------+--------------+-----------+-------------+------------+--------------------+----------------------------+
+| case-001| 100          | 200       | 300         | 1.0        | 0.1                | C:\path\to\state_angle.csv |
+| case-002| 110          | 210       | 310         | 2.0        |                    |                            |
++---------+--------------+-----------+-------------+------------+--------------------+----------------------------+
+
+CSV 汇总文件: /path/to/automation_scheduler_results_20260414_210000.csv
 ```
 
 ## 退出码
@@ -99,8 +126,8 @@ python -m automation_scheduler run <config.json>
 
 | 状态 | 含义 |
 |------|------|
-| `passed` | 完整走通 prepare → Running → Ended → Home → close |
-| `failed` | 某阶段失败，但环境清理成功，后续 case 可继续 |
+| `passed` | 完整走通 prepare → Running → Ended → testResult → Home → close |
+| `failed` | 某阶段失败，或 `Ended` 后未收到合法 `testResult`，但环境清理成功，后续 case 可继续 |
 | `aborted` | 失败且环境无法恢复，后续 case 不再执行 |
 | `skipped` | 因前一轮 aborted 未执行 |
 
@@ -109,4 +136,4 @@ python -m automation_scheduler run <config.json>
 - 仅支持串行执行，不支持并行调度或多机分发。
 - 不负责启动或编译视景 Unity 工程。
 - 不定义业务层"命中是否正确"的判定规则。
-- 结果仅输出到标准输出，不额外生成报告文件。
+- 仅生成批次级 CSV 汇总文件，不负责搬运或校验 `testResult.csvPath` 指向的原始结果文件。

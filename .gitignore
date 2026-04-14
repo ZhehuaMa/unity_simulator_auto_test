@@ -1,3 +1,7 @@
+.codex/
+.cursor/
+
 __pycache__/
+openspec/
 
 AGENTS.md

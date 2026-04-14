@@ -6,11 +6,15 @@
 
 from __future__ import annotations
 
+import csv
 import logging
+import os
+from datetime import datetime
+from typing import List, Optional
 
 from .case_runner import run_case
 from .config import BatchConfig
-from .result import BatchResult, CaseResult, CaseStatus
+from .result import BatchResult, CaseResult, CaseStatus, REPORT_HEADERS
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +36,10 @@ def run_batch(config: BatchConfig) -> BatchResult:
             logger.info("[%d/%d] 跳过 case %s（批次已中止）", idx, total, case.case_id)
             batch.results.append(CaseResult(
                 case_id=case.case_id,
+                target_north=case.target_north,
+                target_up=case.target_up,
+                target_east=case.target_east,
+                time_scale=case.time_scale,
                 status=CaseStatus.SKIPPED,
             ))
             continue
@@ -61,7 +69,45 @@ def run_batch(config: BatchConfig) -> BatchResult:
     return batch
 
 
-def print_summary(batch: BatchResult) -> None:
+def export_results_csv(batch: BatchResult, output_dir: Optional[str] = None) -> str:
+    """导出批次结果 CSV，返回生成文件的绝对路径。"""
+    base_dir = os.path.abspath(output_dir or os.getcwd())
+    filename = f"automation_scheduler_results_{datetime.now():%Y%m%d_%H%M%S}.csv"
+    path = os.path.join(base_dir, filename)
+
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(REPORT_HEADERS)
+        writer.writerows(batch.report_rows())
+
+    return path
+
+
+def _render_results_table(batch: BatchResult) -> str:
+    """将批次结果渲染为 ASCII 表格。"""
+    rows = [REPORT_HEADERS] + batch.report_rows()
+    widths: List[int] = [0] * len(REPORT_HEADERS)
+
+    for row in rows:
+        for idx, cell in enumerate(row):
+            widths[idx] = max(widths[idx], len(cell))
+
+    border = "+-" + "-+-".join("-" * width for width in widths) + "-+"
+
+    def _format_row(row: List[str]) -> str:
+        cells = [
+            f"{cell:<{widths[idx]}}"
+            for idx, cell in enumerate(row)
+        ]
+        return "| " + " | ".join(cells) + " |"
+
+    table_lines = [border, _format_row(REPORT_HEADERS), border]
+    table_lines.extend(_format_row(row) for row in batch.report_rows())
+    table_lines.append(border)
+    return "\n".join(table_lines)
+
+
+def print_summary(batch: BatchResult, result_csv_path: str) -> None:
     """将批次汇总结果打印到标准输出。"""
     print()
     print("════════════════════════════════════════")
@@ -97,4 +143,10 @@ def print_summary(batch: BatchResult) -> None:
         print("  结果: 存在失败或中止 ✗")
 
     print("════════════════════════════════════════")
+    print()
+
+    print("结果明细表")
+    print(_render_results_table(batch))
+    print()
+    print(f"CSV 汇总文件: {result_csv_path}")
     print()

@@ -40,6 +40,12 @@
 {"type":"StateChanged","oldState":"Home","newState":"WaitingForSimulatorData"}
 ```
 
+结果上报示例：
+
+```json
+{"type":"testResult","distanceAtExplosion":0.1,"csvPath":"C:\\path\\to\\state_angle.csv"}
+```
+
 ## 状态定义
 
 | 状态名 | 含义 |
@@ -139,6 +145,28 @@
 {"type":"StateChanged","oldState":"Ended","newState":"Home"}
 ```
 
+## 测试结果上报
+
+当单轮仿真自然结束后，视景程序会向当前连接的客户端主动发送一条 `testResult` 消息，用于上报仿真结果摘要。
+
+消息格式：
+
+```json
+{
+  "type": "testResult",
+  "distanceAtExplosion": 0.1,
+  "csvPath": "C:\\path\\to\\state_angle.csv"
+}
+```
+
+字段说明：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `type` | string | 固定为 `testResult` |
+| `distanceAtExplosion` | number | 爆炸时距离 |
+| `csvPath` | string | 视景程序生成的结果 CSV 文件路径 |
+
 ## 推荐交互时序
 
 完整单轮自动化流程的推荐交互如下：
@@ -159,6 +187,7 @@
       │                                │
       │   （等待仿真自然结束）         │
       │◄── StateChanged(Ended) ───────│
+      │◄── testResult ────────────────│
       │                                │
       │── Stop ───────────────────────►│
       │◄── Response(Home) ────────────│
@@ -178,11 +207,13 @@
 ## 使用约束
 
 - 自动化测试程序在发送 `Start` 前，应先通过 `QueryState` 确认当前状态为 `Home`。
-- 进入 `Ended` 后，不会自动回到 `Home`；自动化测试程序应显式发送 `Stop` 完成复位。
+- 进入 `Ended` 后，不会自动回到 `Home`；自动化测试程序应先接收当前轮次的 `testResult`，再显式发送 `Stop` 完成复位。
 - 客户端应同时处理两类消息：
   - 针对命令的 `Response`
   - 异步推送的 `StateChanged`
+  - 异步推送的 `testResult`
 - `Start` 和 `Stop` 执行后，客户端应准备接收一条对应的 `Response`，以及后续状态变化通知。
+- 正常单轮流程中，客户端应按 `StateChanged(Ended) -> testResult -> Stop -> Response(Home)` 的顺序完成收尾。
 
 ## 验证建议
 
@@ -192,5 +223,5 @@
   - 非 `Home` 状态下 `Start` 失败
   - 非 `Home` 状态下 `Stop` 成功
   - `Home` 状态下 `Stop` 失败
-  - `WaitingForSimulatorData -> Running -> Ended -> Home` 状态流转完整
+  - `WaitingForSimulatorData -> Running -> Ended -> testResult -> Home` 流程完整
 - 仓库内可使用 [`automation_verify.py`](/Users/mazhehua/projects/unity_simulator_auto_test/automation_verify.py) 进行接口联调验证。
