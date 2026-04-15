@@ -10,7 +10,7 @@ import logging
 import sys
 
 from .config import load_batch_config
-from .scheduler import export_results_csv, print_summary, run_batch
+from .scheduler import print_summary, run_batch
 
 EXIT_SUCCESS = 0
 EXIT_FAILURE = 1
@@ -63,8 +63,7 @@ def main() -> int:
         logger.info("配置加载成功: %d 个 case", len(config.cases))
         try:
             batch = run_batch(config)
-            result_csv_path = export_results_csv(batch)
-            print_summary(batch, result_csv_path)
+            print_summary(batch)
         except Exception as exc:
             logger.error("批次执行或结果导出异常: %s", exc)
             return EXIT_FAILURE

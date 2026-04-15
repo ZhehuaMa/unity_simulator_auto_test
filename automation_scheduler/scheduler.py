@@ -19,9 +19,28 @@ from .result import BatchResult, CaseResult, CaseStatus, REPORT_HEADERS
 logger = logging.getLogger(__name__)
 
 
+def _build_result_csv_path(output_dir: Optional[str] = None) -> str:
+    """返回本轮批次结果 CSV 的绝对路径。"""
+    base_dir = os.path.abspath(output_dir or os.getcwd())
+    filename = f"automation_scheduler_results_{datetime.now():%Y%m%d_%H%M%S}.csv"
+    return os.path.join(base_dir, filename)
+
+
+def append_result_csv_row(path: str, result: CaseResult) -> None:
+    """以追加方式写入单个 case 结果，必要时补写表头。"""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    need_header = not os.path.exists(path) or os.path.getsize(path) == 0
+
+    with open(path, "a", encoding="utf-8", newline="") as fh:
+        writer = csv.writer(fh)
+        if need_header:
+            writer.writerow(REPORT_HEADERS)
+        writer.writerow(result.to_report_row())
+
+
 def run_batch(config: BatchConfig) -> BatchResult:
     """按配置顺序串行执行全部 case，返回批次结果。"""
-    batch = BatchResult()
+    batch = BatchResult(result_csv_path=_build_result_csv_path())
     total = len(config.cases)
     aborted = False
 
@@ -34,19 +53,22 @@ def run_batch(config: BatchConfig) -> BatchResult:
     for idx, case in enumerate(config.cases, 1):
         if aborted:
             logger.info("[%d/%d] 跳过 case %s（批次已中止）", idx, total, case.case_id)
-            batch.results.append(CaseResult(
+            result = CaseResult(
                 case_id=case.case_id,
                 target_north=case.target_north,
                 target_up=case.target_up,
                 target_east=case.target_east,
                 time_scale=case.time_scale,
                 status=CaseStatus.SKIPPED,
-            ))
+            )
+            batch.results.append(result)
+            append_result_csv_row(batch.result_csv_path, result)
             continue
 
         logger.info("[%d/%d] 执行 case: %s", idx, total, case.case_id)
         result = run_case(config, case)
         batch.results.append(result)
+        append_result_csv_row(batch.result_csv_path, result)
 
         if result.status == CaseStatus.PASSED:
             logger.info("[%d/%d] case %s: PASSED", idx, total, case.case_id)
@@ -67,20 +89,6 @@ def run_batch(config: BatchConfig) -> BatchResult:
             aborted = True
 
     return batch
-
-
-def export_results_csv(batch: BatchResult, output_dir: Optional[str] = None) -> str:
-    """导出批次结果 CSV，返回生成文件的绝对路径。"""
-    base_dir = os.path.abspath(output_dir or os.getcwd())
-    filename = f"automation_scheduler_results_{datetime.now():%Y%m%d_%H%M%S}.csv"
-    path = os.path.join(base_dir, filename)
-
-    with open(path, "w", encoding="utf-8", newline="") as fh:
-        writer = csv.writer(fh)
-        writer.writerow(REPORT_HEADERS)
-        writer.writerows(batch.report_rows())
-
-    return path
 
 
 def _render_results_table(batch: BatchResult) -> str:
@@ -107,7 +115,7 @@ def _render_results_table(batch: BatchResult) -> str:
     return "\n".join(table_lines)
 
 
-def print_summary(batch: BatchResult, result_csv_path: str) -> None:
+def print_summary(batch: BatchResult) -> None:
     """将批次汇总结果打印到标准输出。"""
     print()
     print("════════════════════════════════════════")
@@ -148,5 +156,5 @@ def print_summary(batch: BatchResult, result_csv_path: str) -> None:
     print("结果明细表")
     print(_render_results_table(batch))
     print()
-    print(f"CSV 汇总文件: {result_csv_path}")
+    print(f"CSV 汇总文件: {batch.result_csv_path or ''}")
     print()

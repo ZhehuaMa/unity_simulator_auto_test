@@ -74,6 +74,7 @@ class BatchResult:
     """整个批次的执行结果。"""
 
     results: List[CaseResult] = field(default_factory=list)
+    result_csv_path: Optional[str] = None
 
     @property
     def total(self) -> int:
