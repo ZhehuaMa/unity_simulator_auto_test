@@ -4,4 +4,6 @@
 __pycache__/
 openspec/
 
+.DS_Store
+
 AGENTS.md
