@@ -246,7 +246,7 @@ class VisualClient:
                 except socket.timeout:
                     break
 
-                if msg.get("type") != "testResult":
+                if msg.get("type") != "TestResult":
                     continue
 
                 result = self._parse_test_result(msg)
