@@ -1,8 +1,8 @@
 """自动化测试调度器 CLI 入口。
 
 用法:
-    cd tools
     python -m automation_scheduler run <config.json>
+    python -m automation_scheduler visualize <result.csv>
 """
 
 import argparse
@@ -10,6 +10,7 @@ import logging
 import sys
 
 from .config import load_batch_config
+from .result_visualizer import visualize
 from .scheduler import print_summary, run_batch
 
 EXIT_SUCCESS = 0
@@ -34,6 +35,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_run = sub.add_parser("run", help="根据配置文件执行批量测试")
     p_run.add_argument("config", help="JSON 配置文件路径")
+
+    p_vis = sub.add_parser("visualize", help="可视化批次结果 CSV 的三维散点分布")
+    p_vis.add_argument("csv_file", help="批次结果 CSV 文件路径")
 
     return parser
 
@@ -68,6 +72,9 @@ def main() -> int:
             logger.error("批次执行或结果导出异常: %s", exc)
             return EXIT_FAILURE
         return EXIT_SUCCESS if batch.all_passed else EXIT_FAILURE
+
+    if args.command == "visualize":
+        return visualize(args.csv_file)
 
     parser.print_help()
     return EXIT_CONFIG_ERROR

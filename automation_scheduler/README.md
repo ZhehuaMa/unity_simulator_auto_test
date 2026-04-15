@@ -290,6 +290,41 @@ python -m automation_scheduler.generate_config \
   - `WaitingForSimulatorData -> Running -> Ended -> testResult -> Home` 流程完整
 - 仓库内可使用 `automation_verify.py` 进行接口联调验证。
 
+## 结果可视化
+
+调度器提供了一个结果可视化子命令，可从批次结果 CSV 中读取目标点位和爆炸距离，以交互式三维散点图展示不同命中阈值下的通过/未通过分布。
+
+### 额外依赖
+
+```bash
+pip install matplotlib
+```
+
+### 运行方式
+
+```bash
+python -m automation_scheduler visualize <result.csv>
+```
+
+其中 `<result.csv>` 是调度器输出的批次结果 CSV 文件路径（格式为 `automation_scheduler_results_YYYYMMDD_HHMMSS.csv`）。
+
+### 功能说明
+
+- 脚本启动后打开一个图形窗口，在同一窗口中展示两张三维散点图：
+  - 左图：按"爆炸距离 ≤ 3m"对 case 着色
+  - 右图：按"爆炸距离 ≤ 1m"对 case 着色
+- 三个坐标轴分别表示目标北向距离、东向距离和天向距离。
+- 满足阈值的点使用绿色圆点，不满足的点使用红色圆点。
+- 图形窗口支持鼠标拖动旋转三维视角，缩放能力取决于本机 matplotlib 图形后端。
+
+### 输入要求
+
+CSV 文件必须包含以下列：`target north`、`target east`、`target up`、`explosion distance`。
+
+- 缺少必需列时脚本直接报错退出。
+- 个别行的数值无法解析时跳过该行，并在终端输出跳过提示。
+- 若没有任何可绘制的数据点，脚本报错退出，不会打开空图窗口。
+
 ## 标准输出结果
 
 批次开始时，调度器会在当前工作目录确定一份 CSV 汇总文件路径，文件名格式为 `automation_scheduler_results_YYYYMMDD_HHMMSS.csv`。随后每完成一个 case，调度器就会以追加方式向该文件写入一行结果；首次写入时会补齐表头，后续写入不会截断已有内容。批次执行完成后，调度器仍会输出执行状态汇总和结果明细表，并打印该 CSV 文件路径。
