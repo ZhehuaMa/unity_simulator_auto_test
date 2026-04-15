@@ -42,6 +42,24 @@ python -m automation_scheduler run <config.json>
 
 示例见 `example_config.json`。
 
+## 配置生成脚本
+
+仓库提供了一个配置生成脚本，可按东向、北向、天向三个维度的范围与步长自动展开全部离散组合：
+
+```bash
+python -m automation_scheduler.generate_config \
+  --output automation_scheduler/generated_config.json
+```
+
+说明：
+
+- 三个范围参数默认值都是 `100:800`，三个步长默认值都是 `80`，`time-scale` 默认值是 `4`。
+- 范围参数格式为 `start:end`，起点和终点都参与离散展开。
+- 步长必须大于 `0`。如果范围差不能被步长整除，脚本会先按步长展开，再额外补上终点。
+- 生成结果中的 `host`、`port`、`running_timeout_sec`、`ended_timeout_sec` 保持当前默认值。
+- `sim_program_path` 默认填充为 `C:\SimProgram\Widget.exe`，可通过 `--sim-program-path` 覆盖。
+- case 按 `北向 -> 东向 -> 天向` 的顺序展开，`case_id` 格式为 `n*_e*_u*`。
+
 ## 单 case 执行时序
 
 ```
