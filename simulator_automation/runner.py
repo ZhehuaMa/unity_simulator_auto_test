@@ -21,7 +21,7 @@ from .launcher import (
     launch_process,
     wait_for_main_window,
 )
-from .navigator import execute_step, press_space, send_tab
+from .navigator import execute_step
 from .session import (
     PHASE_CLOSED,
     PHASE_PREPARED,
@@ -32,7 +32,7 @@ from .session import (
     save_session,
     validate_phase,
 )
-from .steps import NAVIGATION_STEPS, PREPARE_STEPS, NavStep
+from .steps import PREPARE_STEPS, START_STEP, NavStep
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +74,12 @@ def _run_navigation(
         execute_step(step, params, ensure_fg)
 
 
+def _trigger_start(hwnd: int) -> None:
+    """触发已聚焦的“仿真开始”按钮。"""
+    logger.info("触发开始步骤: %s [%s]", START_STEP.label, START_STEP.action.value)
+    execute_step(START_STEP, {}, partial(ensure_foreground, hwnd))
+
+
 # ---------------------------------------------------------------------------
 # prepare 阶段
 # ---------------------------------------------------------------------------
@@ -109,10 +115,7 @@ def prepare(config: AutomationConfig, session_path: str, config_path: str = "") 
     logger.info("仿真程序启动成功, PID=%d, HWND=0x%08X", proc.pid, hwnd)
     logger.info("主窗口就绪")
 
-    # 2. 发送初始 Tab 进入焦点链
-    send_tab()
-
-    # 3. 执行 PREPARE_STEPS（填写参数 + 打开串口 + 导航到仿真开始前一步）
+    # 2. 执行 PREPARE_STEPS（窗口激活后首个焦点已在“串口选择”上）
     logger.info("参数填写开始")
     try:
         _run_navigation(hwnd, PREPARE_STEPS, params)
@@ -120,7 +123,7 @@ def prepare(config: AutomationConfig, session_path: str, config_path: str = "") 
         logger.error("prepare 失败 - 导航执行异常: %s", exc)
         return 1
 
-    # PREPARE_STEPS 最后一步的 Tab 使焦点落在"仿真开始"按钮上
+    logger.info("prepare 导航完成，焦点已回退并停留在'仿真开始'按钮上")
 
     # 4. 保存会话
     session = create_session(
@@ -179,8 +182,11 @@ def start(session_path: str) -> int:
         return 1
 
     # 4. 触发"仿真开始"按钮
-    logger.info("start 阶段触发: 对聚焦的'仿真开始'按钮发送 Space")
-    press_space()
+    try:
+        _trigger_start(hwnd)
+    except Exception as exc:
+        logger.error("start 失败 - 开始按钮触发异常: %s", exc)
+        return 1
 
     # 5. 更新会话状态
     session.phase = PHASE_STARTED
@@ -268,20 +274,20 @@ def run_single_case(config: AutomationConfig) -> int:
     logger.info("仿真程序启动成功, PID=%d, HWND=0x%08X", proc.pid, hwnd)
     logger.info("主窗口就绪")
 
-    # 2. 进入焦点链
-    send_tab()
-
-    # 3. 执行完整导航（包含"仿真开始"触发）
+    # 2. 复用 prepare 导航（窗口激活后首个焦点已在“串口选择”上）
     logger.info("参数填写开始")
-    ensure_fg = partial(ensure_foreground, hwnd)
-    total = len(NAVIGATION_STEPS)
-    for idx, step in enumerate(NAVIGATION_STEPS, 1):
-        logger.info("步骤 %d/%d: %s [%s]", idx, total, step.label, step.action.value)
-        try:
-            execute_step(step, params, ensure_fg)
-        except Exception as exc:
-            logger.error("步骤 %d/%d 执行失败 (%s): %s", idx, total, step.label, exc)
-            return 1
+    try:
+        _run_navigation(hwnd, PREPARE_STEPS, params)
+    except Exception as exc:
+        logger.error("兼容模式失败 - prepare 导航执行异常: %s", exc)
+        return 1
+
+    # 3. 复用 start 触发
+    try:
+        _trigger_start(hwnd)
+    except Exception as exc:
+        logger.error("兼容模式失败 - 开始按钮触发异常: %s", exc)
+        return 1
 
     logger.info("===== 单 case 执行成功（兼容模式）=====")
     return 0

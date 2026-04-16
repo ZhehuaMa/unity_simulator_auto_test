@@ -20,6 +20,7 @@ class Action(Enum):
     WRITE = "write"   # Ctrl+A → 输入新值 → Tab
     PRESS = "press"   # Space 触发按钮
     SKIP = "skip"     # 仅 Tab 跳过
+    BACKTAB = "backtab"  # Shift+Tab 回退到上一个控件
 
 
 @dataclass(frozen=True)
@@ -31,14 +32,17 @@ class NavStep:
         action:    到达后的动作。
         param_key: action == WRITE 时，对应 case 参数字典的键名。
         critical:  为 True 时触发前后需要额外的窗口检查与等待。
+        advance:   动作完成后是否继续向前 Tab 到下一个控件。
     """
     label: str
     action: Action
     param_key: Optional[str] = None
     critical: bool = False
+    advance: bool = True
 
 
-NAVIGATION_STEPS: List[NavStep] = [
+PREPARE_STEPS: List[NavStep] = [
+    NavStep("串口选择",       Action.SKIP),
     NavStep("时间膨胀倍数",   Action.WRITE, param_key="time_scale"),
     NavStep("打开串口按钮",   Action.PRESS, critical=True),
     NavStep("波特率",         Action.SKIP),
@@ -53,12 +57,20 @@ NAVIGATION_STEPS: List[NavStep] = [
     NavStep("未知输入框3",    Action.SKIP),
     NavStep("收数频率",       Action.SKIP),
     NavStep("精度",           Action.SKIP),
-    NavStep("仿真开始按钮",   Action.PRESS, critical=True),
+    NavStep("仿真开始按钮",   Action.SKIP),
+    NavStep("模式切换按钮",   Action.PRESS, critical=True, advance=False),
+    NavStep("回退到仿真开始按钮", Action.BACKTAB, advance=False),
 ]
+"""prepare 阶段执行的步骤。
 
-PREPARE_STEPS: List[NavStep] = NAVIGATION_STEPS[:-1]
-"""prepare 阶段执行的步骤：导航到"仿真开始"按钮前的所有控件。
-最后一次 Tab 使焦点落在"仿真开始"按钮上，但不触发。"""
+窗口激活后，焦点会先落在“串口选择”上，然后完成首次前进导航，在“模式切换按钮”
+处切换为视觉外输入，再立即通过一次 Shift+Tab 回退到“仿真开始按钮”并结束。
+"""
 
-START_STEP: NavStep = NAVIGATION_STEPS[-1]
-"""start 阶段触发的步骤：对已聚焦的"仿真开始"按钮发送 Space。"""
+START_STEP: NavStep = NavStep(
+    "仿真开始按钮",
+    Action.PRESS,
+    critical=True,
+    advance=False,
+)
+"""start 阶段触发的步骤：对已聚焦的“仿真开始”按钮发送 Space。"""

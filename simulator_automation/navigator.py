@@ -1,6 +1,6 @@
 """键盘导航执行器。
 
-根据 steps.py 中的导航定义，依次通过 Tab 遍历控件并执行写值、按键或跳过操作。
+根据 steps.py 中的导航定义，依次通过 Tab / Shift+Tab 遍历控件并执行写值、按键或跳过操作。
 所有按键通过 pyautogui 发送到当前前台窗口。
 """
 
@@ -36,6 +36,12 @@ TYPE_INTERVAL_S = 0.02      # pyautogui.write 每字符间隔
 def send_tab() -> None:
     """发送一次 Tab 并等待。"""
     pyautogui.press("tab")
+    time.sleep(TAB_DELAY_S)
+
+
+def send_backtab() -> None:
+    """发送一次 Shift+Tab 并等待。"""
+    pyautogui.hotkey("shift", "tab")
     time.sleep(TAB_DELAY_S)
 
 
@@ -76,7 +82,8 @@ def execute_step(
             raise ValueError(f"参数 '{step.param_key}' 的值为空，无法写入 [{step.label}]")
         logger.info("  [写入] %s ← %s", step.label, value)
         write_value(value)
-        send_tab()
+        if step.advance:
+            send_tab()
 
     elif step.action == Action.PRESS:
         if step.critical and ensure_foreground_fn is not None:
@@ -86,8 +93,17 @@ def execute_step(
         if step.critical:
             logger.info("  等待 %.1fs ...", PRESS_POST_DELAY_S)
             time.sleep(PRESS_POST_DELAY_S)
-        send_tab()
+        if step.advance:
+            send_tab()
 
     elif step.action == Action.SKIP:
         logger.debug("  [跳过] %s", step.label)
-        send_tab()
+        if step.advance:
+            send_tab()
+
+    elif step.action == Action.BACKTAB:
+        logger.info("  [回退] %s (Shift+Tab)", step.label)
+        send_backtab()
+
+    else:
+        raise ValueError(f"不支持的导航动作: {step.action}")
