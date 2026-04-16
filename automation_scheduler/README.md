@@ -300,6 +300,8 @@ python -m automation_scheduler.generate_config \
 pip install matplotlib
 ```
 
+结果可视化窗口中的中文标题和坐标轴标签依赖本机存在可用中文字体。程序会优先尝试常见 Windows 中文字体（如 `Microsoft YaHei`、`DengXian`、`SimHei`、`SimSun`）；若一个都找不到，则会回退为英文标题与坐标轴标签，并在日志中输出明确提示。
+
 ### 运行方式
 
 ```bash
@@ -316,6 +318,7 @@ python -m automation_scheduler visualize <result.csv>
 - 三个坐标轴分别表示目标北向距离、东向距离和天向距离。
 - 满足阈值的点使用绿色圆点，不满足的点使用红色圆点。
 - 图形窗口支持鼠标拖动旋转三维视角，缩放能力取决于本机 matplotlib 图形后端。
+- 当系统存在可用中文字体时，窗口标题与坐标轴标签以中文显示；若缺少候选中文字体，程序会自动回退为英文标签并输出提示日志。
 
 ### 输入要求
 

@@ -11,7 +11,7 @@ import csv
 import logging
 import sys
 from dataclasses import dataclass
-from typing import List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +22,42 @@ _COL_EAST = "target east"
 _COL_UP = "target up"
 _COL_DIST = "explosion distance"
 
+_CHINESE_FONT_CANDIDATES = [
+    "Microsoft YaHei",
+    "Microsoft YaHei UI",
+    "微软雅黑",
+    "DengXian",
+    "等线",
+    "SimHei",
+    "黑体",
+    "SimSun",
+    "宋体",
+    "NSimSun",
+    "新宋体",
+]
+
+_LABELS_ZH = {
+    "x": "北向 (North)",
+    "y": "东向 (East)",
+    "z": "天向 (Up)",
+    "figure_title": "批次结果三维散点分布",
+    "threshold_titles": {
+        3.0: "爆炸距离 ≤ 3m",
+        1.0: "爆炸距离 ≤ 1m",
+    },
+}
+
+_LABELS_EN = {
+    "x": "North",
+    "y": "East",
+    "z": "Up",
+    "figure_title": "Batch Result 3D Scatter Distribution",
+    "threshold_titles": {
+        3.0: "Explosion Distance ≤ 3m",
+        1.0: "Explosion Distance ≤ 1m",
+    },
+}
+
 
 @dataclass
 class ScatterPoint:
@@ -31,6 +67,40 @@ class ScatterPoint:
     east: float
     up: float
     explosion_distance: float
+
+
+def _find_available_chinese_font(font_manager) -> Optional[str]:
+    """返回首个可用中文字体名；若不存在则返回 None。"""
+    available_names = {font.name for font in font_manager.fontManager.ttflist}
+
+    for candidate in _CHINESE_FONT_CANDIDATES:
+        if candidate in available_names:
+            return candidate
+
+    return None
+
+
+def _configure_plot_text(plt, font_manager) -> Dict[str, object]:
+    """配置绘图文本字体，返回当前应使用的标签集。"""
+    font_name = _find_available_chinese_font(font_manager)
+    plt.rcParams["axes.unicode_minus"] = False
+
+    if font_name is None:
+        logger.warning(
+            "未找到可用中文字体，结果可视化将回退为英文标题和坐标轴标签。"
+            "可安装以下任一字体以显示中文: %s",
+            ", ".join(_CHINESE_FONT_CANDIDATES),
+        )
+        return _LABELS_EN
+
+    existing_sans_serif = list(plt.rcParams.get("font.sans-serif", []))
+    plt.rcParams["font.sans-serif"] = [
+        font_name,
+        *[name for name in existing_sans_serif if name != font_name],
+    ]
+    plt.rcParams["font.family"] = "sans-serif"
+    logger.info("结果可视化使用中文字体: %s", font_name)
+    return _LABELS_ZH
 
 
 def parse_result_csv(path: str) -> Tuple[List[ScatterPoint], int]:
@@ -76,6 +146,7 @@ def parse_result_csv(path: str) -> Tuple[List[ScatterPoint], int]:
 def _plot_results(points: Sequence[ScatterPoint]) -> None:
     """创建包含两张三维散点子图的交互式窗口。"""
     try:
+        import matplotlib.font_manager as font_manager
         import matplotlib.pyplot as plt
         from mpl_toolkits.mplot3d import Axes3D  # noqa: F401 — 注册 3D 投影
     except ImportError:
@@ -89,10 +160,11 @@ def _plot_results(points: Sequence[ScatterPoint]) -> None:
     easts = [p.east for p in points]
     ups = [p.up for p in points]
     dists = [p.explosion_distance for p in points]
+    labels = _configure_plot_text(plt, font_manager)
 
     thresholds = [
-        (3.0, "爆炸距离 ≤ 3m"),
-        (1.0, "爆炸距离 ≤ 1m"),
+        (3.0, labels["threshold_titles"][3.0]),
+        (1.0, labels["threshold_titles"][1.0]),
     ]
 
     fig = plt.figure(figsize=(14, 6))
@@ -103,16 +175,16 @@ def _plot_results(points: Sequence[ScatterPoint]) -> None:
         colors = ["green" if d <= threshold else "red" for d in dists]
         ax.scatter(norths, easts, ups, c=colors, s=30, edgecolors="none")
 
-        ax.set_xlabel("北向 (North)")
-        ax.set_ylabel("东向 (East)")
-        ax.set_zlabel("天向 (Up)")
+        ax.set_xlabel(labels["x"])
+        ax.set_ylabel(labels["y"])
+        ax.set_zlabel(labels["z"])
         ax.set_title(title)
 
         ax.scatter([], [], [], c="green", s=30, label=f"≤ {threshold}m")
         ax.scatter([], [], [], c="red", s=30, label=f"> {threshold}m")
         ax.legend(loc="upper left")
 
-    fig.suptitle("批次结果三维散点分布", fontsize=14)
+    fig.suptitle(labels["figure_title"], fontsize=14)
     fig.tight_layout()
     plt.show()
 
