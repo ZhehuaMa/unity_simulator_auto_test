@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import logging
+import math
 import sys
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -21,6 +22,7 @@ _COL_NORTH = "target north"
 _COL_EAST = "target east"
 _COL_UP = "target up"
 _COL_DIST = "explosion distance"
+_DISTANCE_EPSILON = 1e-9
 
 _CHINESE_FONT_CANDIDATES = [
     "Microsoft YaHei",
@@ -41,6 +43,10 @@ _LABELS_ZH = {
     "y": "北向 (North)",
     "z": "天向 (Up)",
     "figure_title": "批次结果三维散点分布",
+    "farthest_strike_distance": "最远打击距离",
+    "in_range_hit_rate": "距离内命中率",
+    "hit_count": "命中数",
+    "unavailable": "不可用",
     "threshold_titles": {
         3.0: "爆炸距离 ≤ 3m",
         1.0: "爆炸距离 ≤ 1m",
@@ -52,6 +58,10 @@ _LABELS_EN = {
     "y": "North",
     "z": "Up",
     "figure_title": "Batch Result 3D Scatter Distribution",
+    "farthest_strike_distance": "Farthest strike distance",
+    "in_range_hit_rate": "In-range hit rate",
+    "hit_count": "Hit count",
+    "unavailable": "N/A",
     "threshold_titles": {
         3.0: "Explosion Distance ≤ 3m",
         1.0: "Explosion Distance ≤ 1m",
@@ -67,6 +77,64 @@ class ScatterPoint:
     east: float
     up: float
     explosion_distance: float
+
+
+@dataclass(frozen=True)
+class HitStats:
+    """单个爆炸距离阈值下的命中统计。"""
+
+    threshold: float
+    farthest_strike_distance: Optional[float]
+    hit_count: int
+    in_range_total_count: int
+    hit_rate: Optional[float]
+
+
+def _target_distance(point: ScatterPoint) -> float:
+    """计算目标点到原点的三维距离。"""
+    return math.sqrt(point.north**2 + point.east**2 + point.up**2)
+
+
+def _calculate_hit_stats(
+    points: Sequence[ScatterPoint],
+    threshold: float,
+) -> HitStats:
+    """按爆炸距离阈值计算最远打击距离与距离内命中率。"""
+    distances = [(point, _target_distance(point)) for point in points]
+    hit_distances = [
+        distance
+        for point, distance in distances
+        if point.explosion_distance <= threshold
+    ]
+
+    if not hit_distances:
+        return HitStats(
+            threshold=threshold,
+            farthest_strike_distance=None,
+            hit_count=0,
+            in_range_total_count=0,
+            hit_rate=None,
+        )
+
+    farthest_strike_distance = max(hit_distances)
+    in_range_points = [
+        point
+        for point, distance in distances
+        if distance <= farthest_strike_distance + _DISTANCE_EPSILON
+    ]
+    hit_count = sum(
+        1 for point in in_range_points if point.explosion_distance <= threshold
+    )
+    in_range_total_count = len(in_range_points)
+    hit_rate = hit_count / in_range_total_count if in_range_total_count else None
+
+    return HitStats(
+        threshold=threshold,
+        farthest_strike_distance=farthest_strike_distance,
+        hit_count=hit_count,
+        in_range_total_count=in_range_total_count,
+        hit_rate=hit_rate,
+    )
 
 
 def _find_available_chinese_font(font_manager) -> Optional[str]:
@@ -143,6 +211,33 @@ def parse_result_csv(path: str) -> Tuple[List[ScatterPoint], int]:
     return points, skipped
 
 
+def _format_hit_stats(stats: HitStats, labels: Dict[str, object]) -> str:
+    """格式化单个阈值的统计摘要。"""
+    unavailable = labels["unavailable"]
+
+    if (
+        stats.farthest_strike_distance is None
+        or stats.hit_rate is None
+        or stats.in_range_total_count == 0
+    ):
+        distance_text = unavailable
+        rate_text = unavailable
+    else:
+        distance_text = f"{stats.farthest_strike_distance:.2f}m"
+        rate_text = f"{stats.hit_rate:.1%}"
+
+    return "\n".join(
+        [
+            f"{labels['farthest_strike_distance']}: {distance_text}",
+            f"{labels['in_range_hit_rate']}: {rate_text}",
+            (
+                f"{labels['hit_count']}: "
+                f"{stats.hit_count}/{stats.in_range_total_count}"
+            ),
+        ]
+    )
+
+
 def _plot_results(points: Sequence[ScatterPoint]) -> None:
     """创建包含两张三维散点子图的交互式窗口。"""
     try:
@@ -166,11 +261,16 @@ def _plot_results(points: Sequence[ScatterPoint]) -> None:
         (3.0, labels["threshold_titles"][3.0]),
         (1.0, labels["threshold_titles"][1.0]),
     ]
+    hit_stats_by_threshold = {
+        threshold: _calculate_hit_stats(points, threshold)
+        for threshold, _title in thresholds
+    }
 
     fig = plt.figure(figsize=(14, 6))
 
     for idx, (threshold, title) in enumerate(thresholds, start=1):
         ax = fig.add_subplot(1, 2, idx, projection="3d")
+        stats = hit_stats_by_threshold[threshold]
 
         colors = ["green" if d <= threshold else "red" for d in dists]
         ax.scatter(easts, norths, ups, c=colors, s=30, edgecolors="none")
@@ -179,10 +279,19 @@ def _plot_results(points: Sequence[ScatterPoint]) -> None:
         ax.set_ylabel(labels["y"])
         ax.set_zlabel(labels["z"])
         ax.set_title(title)
+        ax.text2D(
+            0.02,
+            0.98,
+            _format_hit_stats(stats, labels),
+            transform=ax.transAxes,
+            va="top",
+            ha="left",
+            fontsize=9,
+        )
 
         ax.scatter([], [], [], c="green", s=30, label=f"≤ {threshold}m")
         ax.scatter([], [], [], c="red", s=30, label=f"> {threshold}m")
-        ax.legend(loc="upper left")
+        ax.legend(loc="upper right")
 
     fig.suptitle(labels["figure_title"], fontsize=14)
     fig.tight_layout()
