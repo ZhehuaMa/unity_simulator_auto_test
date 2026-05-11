@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import argparse
 import csv
 import logging
 import math
@@ -316,3 +317,32 @@ def visualize(csv_path: str) -> int:
 
     _plot_results(points)
     return 0
+
+
+def _setup_logging() -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s - %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="result_visualizer",
+        description="可视化批次结果 CSV 的三维散点分布",
+    )
+    parser.add_argument("csv_file", help="批次结果 CSV 文件路径")
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """独立命令行入口。"""
+    _setup_logging()
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    return visualize(args.csv_file)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -9,10 +9,6 @@ import argparse
 import logging
 import sys
 
-from .config import load_batch_config
-from .result_visualizer import visualize
-from .scheduler import print_summary, run_batch
-
 EXIT_SUCCESS = 0
 EXIT_FAILURE = 1
 EXIT_CONFIG_ERROR = 2
@@ -54,6 +50,9 @@ def main() -> int:
         return EXIT_CONFIG_ERROR
 
     if args.command == "run":
+        from .config import load_batch_config
+        from .scheduler import print_summary, run_batch
+
         logger.info("加载配置: %s", args.config)
         try:
             config = load_batch_config(args.config)
@@ -74,6 +73,8 @@ def main() -> int:
         return EXIT_SUCCESS if batch.all_passed else EXIT_FAILURE
 
     if args.command == "visualize":
+        from .result_visualizer import visualize
+
         return visualize(args.csv_file)
 
     parser.print_help()

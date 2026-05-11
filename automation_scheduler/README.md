@@ -308,6 +308,13 @@ pip install matplotlib
 python -m automation_scheduler visualize <result.csv>
 ```
 
+也可以直接调用可视化模块：
+
+```bash
+python -m automation_scheduler.result_visualizer <result.csv>
+python automation_scheduler/result_visualizer.py <result.csv>
+```
+
 其中 `<result.csv>` 是调度器输出的批次结果 CSV 文件路径（格式为 `automation_scheduler_results_YYYYMMDD_HHMMSS.csv`）。
 
 ### 功能说明
