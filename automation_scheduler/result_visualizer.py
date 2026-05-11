@@ -37,8 +37,8 @@ _CHINESE_FONT_CANDIDATES = [
 ]
 
 _LABELS_ZH = {
-    "x": "北向 (North)",
-    "y": "东向 (East)",
+    "x": "东向 (East)",
+    "y": "北向 (North)",
     "z": "天向 (Up)",
     "figure_title": "批次结果三维散点分布",
     "threshold_titles": {
@@ -48,8 +48,8 @@ _LABELS_ZH = {
 }
 
 _LABELS_EN = {
-    "x": "North",
-    "y": "East",
+    "x": "East",
+    "y": "North",
     "z": "Up",
     "figure_title": "Batch Result 3D Scatter Distribution",
     "threshold_titles": {
@@ -173,7 +173,7 @@ def _plot_results(points: Sequence[ScatterPoint]) -> None:
         ax = fig.add_subplot(1, 2, idx, projection="3d")
 
         colors = ["green" if d <= threshold else "red" for d in dists]
-        ax.scatter(norths, easts, ups, c=colors, s=30, edgecolors="none")
+        ax.scatter(easts, norths, ups, c=colors, s=30, edgecolors="none")
 
         ax.set_xlabel(labels["x"])
         ax.set_ylabel(labels["y"])
